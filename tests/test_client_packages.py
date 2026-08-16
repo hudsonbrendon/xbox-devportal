@@ -67,3 +67,25 @@ async def test_resolve_raises_for_unknown_package():
         with pytest.raises(ValueError, match="pacote não encontrado"):
             await c.launch("pacote-que-nao-existe")
         await c.close()
+
+
+async def test_launch_closes_response():
+    from unittest.mock import AsyncMock, MagicMock, patch
+    c = XboxDevPortal("10.0.0.5", "u", "p")
+    resp = MagicMock()
+    with patch.object(XboxDevPortal, "_request", AsyncMock(return_value=resp)):
+        pkg = Package("RetroArch", "1e4c_1.19.0.0_x", "1e4c_x!App", True)
+        await c.launch(pkg)
+    resp.close.assert_called_once()
+    await c.close()
+
+
+async def test_terminate_closes_response():
+    from unittest.mock import AsyncMock, MagicMock, patch
+    c = XboxDevPortal("10.0.0.5", "u", "p")
+    resp = MagicMock()
+    with patch.object(XboxDevPortal, "_request", AsyncMock(return_value=resp)):
+        pkg = Package("RetroArch", "1e4c_1.19.0.0_x", "1e4c_x!App", True)
+        await c.terminate(pkg)
+    resp.close.assert_called_once()
+    await c.close()
