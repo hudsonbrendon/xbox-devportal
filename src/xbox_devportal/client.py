@@ -1,8 +1,11 @@
+import asyncio
 import base64
 import json as _json_mod
+from pathlib import Path
+from urllib.parse import quote
 import aiohttp
 
-from .exceptions import AuthError, DevPortalUnreachable
+from .exceptions import AuthError, DevPortalError, DevPortalUnreachable
 from .models import DeviceInfo, Package, Process, SystemPerf, Setting, SmbShare
 
 _CSRF_PATH = "/api/os/machinename"
@@ -154,4 +157,42 @@ class XboxDevPortal:
 
     async def shutdown(self) -> None:
         r = await self._request("POST", "/api/control/shutdown", headers={"Content-Length": "0"})
+        r.close()
+
+    async def list_files(self, package_full_name: str, path: str) -> list[dict]:
+        q = f"?knownfolderid=LocalAppData&packagefullname={package_full_name}&path={quote(path, safe='')}"
+        return (await self._json(f"/api/filesystem/apps/files{q}")).get("Items", [])
+
+    async def upload_file(self, package_full_name, path, local_path, remote_name=None):
+        local_path = Path(local_path)
+        name = remote_name or local_path.name
+        q = f"?knownfolderid=LocalAppData&packagefullname={package_full_name}&path={quote(path, safe='')}"
+        form = aiohttp.FormData()
+        form.add_field("file", local_path.read_bytes(), filename=name)
+        r = await self._request("POST", f"/api/filesystem/apps/file{q}", data=form)
+        r.close()
+
+    async def delete_file(self, package_full_name, path, filename):
+        q = (f"?knownfolderid=LocalAppData&packagefullname={package_full_name}"
+             f"&path={quote(path, safe='')}&filename={quote(filename, safe='')}")
+        r = await self._request("DELETE", f"/api/filesystem/apps/file{q}")
+        r.close()
+
+    async def install(self, local_path: Path):
+        local_path = Path(local_path)
+        form = aiohttp.FormData()
+        form.add_field(local_path.name, local_path.read_bytes(), filename=local_path.name)
+        r = await self._request("POST", f"/api/app/packagemanager/package?package={quote(local_path.name)}", data=form)
+        r.close()
+        for _ in range(60):
+            state = await self._json("/api/app/packagemanager/state")
+            if state.get("Success") is True:
+                return
+            if state.get("Success") is False and state.get("Code", 0) != 0:
+                raise DevPortalError(state.get("Reason", "instalação falhou"))
+            await asyncio.sleep(1)
+        raise DevPortalError("timeout aguardando instalação")
+
+    async def uninstall(self, package_full_name: str):
+        r = await self._request("DELETE", f"/api/app/packagemanager/package?package={quote(package_full_name)}")
         r.close()
