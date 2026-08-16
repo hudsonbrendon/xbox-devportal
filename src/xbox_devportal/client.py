@@ -1,8 +1,9 @@
 import base64
+import json as _json_mod
 import aiohttp
 
 from .exceptions import AuthError, DevPortalUnreachable
-from .models import DeviceInfo, Package, Process, SystemPerf
+from .models import DeviceInfo, Package, Process, SystemPerf, Setting, SmbShare
 
 _CSRF_PATH = "/api/os/machinename"
 _SHELL = {"Xbox.Dashboard", "Xbox.Guide", "Microsoft.Xbox.DevHome", "XdashLauncher"}
@@ -120,4 +121,37 @@ class XboxDevPortal:
     async def terminate(self, package) -> None:
         pkg = await self._resolve(package)
         r = await self._request("DELETE", f"/api/taskmanager/app?package={self._b64(pkg.package_full_name)}")
+        r.close()
+
+    async def settings(self) -> dict[str, Setting]:
+        d = await self._json("/ext/settings")
+        out = {}
+        for s in d.get("Settings", []):
+            opts = s.get("OptionsVariants") or s.get("Options") or []
+            out[s["Name"]] = Setting(s["Name"], str(s.get("Value", "")), tuple(opts))
+        return out
+
+    async def set_setting(self, name: str, value: str) -> None:
+        r = await self._request("POST", "/ext/settings",
+                                data=_json_mod.dumps({name: value}),
+                                headers={"Content-Type": "application/json"})
+        r.close()
+
+    async def sandbox(self) -> str:
+        return (await self._json("/ext/xboxlive/sandbox")).get("Sandbox", "")
+
+    async def smb_credentials(self) -> SmbShare:
+        d = await self._json("/ext/smb/developerfolder")
+        return SmbShare(d.get("Path", ""), d.get("Username", ""), d.get("Password", ""))
+
+    async def screenshot(self) -> bytes:
+        r = await self._request("GET", "/ext/screenshot")
+        return await r.read()
+
+    async def restart(self) -> None:
+        r = await self._request("POST", "/api/control/restart", headers={"Content-Length": "0"})
+        r.close()
+
+    async def shutdown(self) -> None:
+        r = await self._request("POST", "/api/control/shutdown", headers={"Content-Length": "0"})
         r.close()
