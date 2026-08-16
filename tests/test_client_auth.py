@@ -46,3 +46,13 @@ async def test_connection_failure_raises_unreachable():
         with pytest.raises(DevPortalUnreachable):
             await c._request("GET", "/api/os/machinename")
         await c.close()
+
+
+async def test_csrf_fetch_connection_failure_raises_unreachable():
+    import aiohttp
+    with aioresponses() as m:
+        m.get(f"{BASE}/api/os/machinename", exception=aiohttp.ClientConnectionError())
+        c = XboxDevPortal("10.0.0.5", "u", "p")
+        with pytest.raises(DevPortalUnreachable):
+            await c._request("POST", "/api/taskmanager/app", headers={"Content-Length": "0"})
+        await c.close()

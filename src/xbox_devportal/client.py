@@ -24,11 +24,14 @@ class XboxDevPortal:
 
     async def _fetch_csrf(self) -> str | None:
         s = await self._ensure_session()
-        async with s.get(f"{self.base_url}{_CSRF_PATH}", auth=self._auth, ssl=False) as r:
-            if r.status == 401:
-                raise AuthError("credenciais inválidas")
-            tok = r.cookies.get("CSRF-Token")
-            self._csrf = tok.value if tok else None
+        try:
+            async with s.get(f"{self.base_url}{_CSRF_PATH}", auth=self._auth, ssl=False) as r:
+                if r.status == 401:
+                    raise AuthError("credenciais inválidas")
+                tok = r.cookies.get("CSRF-Token")
+                self._csrf = tok.value if tok else None
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise DevPortalUnreachable(str(e)) from e
         return self._csrf
 
     async def _request(self, method, path, *, _retry=True, **kw):
