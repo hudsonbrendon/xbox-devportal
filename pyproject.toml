@@ -1,0 +1,23 @@
+[project]
+name = "xbox-devportal"
+version = "0.1.0"
+description = "Async client for the Xbox (Series/One) Windows Device Portal in Developer Mode"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Hudson Brendon" }]
+dependencies = ["aiohttp>=3.9"]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "aioresponses", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/xbox_devportal"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
