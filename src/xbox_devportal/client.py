@@ -1,8 +1,10 @@
 import aiohttp
 
 from .exceptions import AuthError, DevPortalUnreachable
+from .models import DeviceInfo, Process, SystemPerf
 
 _CSRF_PATH = "/api/os/machinename"
+_SHELL = {"Xbox.Dashboard", "Xbox.Guide", "Microsoft.Xbox.DevHome", "XdashLauncher"}
 
 
 class XboxDevPortal:
@@ -61,3 +63,31 @@ class XboxDevPortal:
         if self._ext_session is None and self._session is not None:
             await self._session.close()
             self._session = None
+
+    async def _json(self, path):
+        r = await self._request("GET", path)
+        return await r.json(content_type=None)
+
+    async def info(self) -> DeviceInfo:
+        d = await self._json("/api/os/info")
+        return DeviceInfo(d.get("ComputerName", ""), d.get("OsVersion", ""), d.get("Platform", ""))
+
+    async def system_perf(self) -> SystemPerf:
+        d = await self._json("/api/resourcemanager/systemperf")
+        adapters = d.get("GPUData", {}).get("AvailableAdapters", [{}])
+        gpu = adapters[0] if adapters else {}
+        return SystemPerf(
+            cpu_load=d.get("CpuLoad", 0), total_pages=d.get("TotalPages", 0),
+            available_pages=d.get("AvailablePages", 0), committed_pages=d.get("CommittedPages", 0),
+            page_size=d.get("PageSize", 4096), gpu_dedicated=gpu.get("DedicatedMemory", 0),
+            gpu_dedicated_used=gpu.get("DedicatedMemoryUsed", 0))
+
+    async def processes(self) -> list[Process]:
+        d = await self._json("/api/resourcemanager/processes")
+        return [Process(p.get("ImageName", ""), p.get("PackageFullName"),
+                        p.get("PrivateWorkingSet", 0)) for p in d.get("Processes", [])]
+
+    async def foreground_app(self) -> Process | None:
+        procs = [p for p in await self.processes()
+                 if p.package_full_name and p.package_full_name.split("_")[0] not in _SHELL]
+        return max(procs, key=lambda p: p.private_working_set, default=None)
