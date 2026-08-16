@@ -1,7 +1,8 @@
+import base64
 import aiohttp
 
 from .exceptions import AuthError, DevPortalUnreachable
-from .models import DeviceInfo, Process, SystemPerf
+from .models import DeviceInfo, Package, Process, SystemPerf
 
 _CSRF_PATH = "/api/os/machinename"
 _SHELL = {"Xbox.Dashboard", "Xbox.Guide", "Microsoft.Xbox.DevHome", "XdashLauncher"}
@@ -91,3 +92,32 @@ class XboxDevPortal:
         procs = [p for p in await self.processes()
                  if p.package_full_name and p.package_full_name.split("_")[0] not in _SHELL]
         return max(procs, key=lambda p: p.private_working_set, default=None)
+
+    def _b64(self, s: str) -> str:
+        return base64.b64encode(s.encode()).decode()
+
+    async def packages(self, sideloaded_only: bool = False) -> list[Package]:
+        d = await self._json("/api/app/packagemanager/packages")
+        pkgs = [Package(p.get("Name", ""), p.get("PackageFullName", ""),
+                        p.get("PackageRelativeId", ""), p.get("CanUninstall", False))
+                for p in d.get("InstalledPackages", [])]
+        return [p for p in pkgs if p.is_sideloaded] if sideloaded_only else pkgs
+
+    async def _resolve(self, package) -> Package:
+        if isinstance(package, Package):
+            return package
+        for p in await self.packages():
+            if p.package_full_name == package:
+                return p
+        raise ValueError(f"pacote não encontrado: {package}")
+
+    async def launch(self, package) -> None:
+        pkg = await self._resolve(package)
+        q = f"?appid={self._b64(pkg.package_relative_id)}&package={self._b64(pkg.package_full_name)}"
+        r = await self._request("POST", f"/api/taskmanager/app{q}", headers={"Content-Length": "0"})
+        r.close()
+
+    async def terminate(self, package) -> None:
+        pkg = await self._resolve(package)
+        r = await self._request("DELETE", f"/api/taskmanager/app?package={self._b64(pkg.package_full_name)}")
+        r.close()
