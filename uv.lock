@@ -501,6 +501,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "aiohttp" },
     { name = "aioresponses" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -508,10 +509,11 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "aiohttp", specifier = ">=3.9,<3.11" }]
+requires-dist = [{ name = "aiohttp", specifier = ">=3.9" }]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "aiohttp", specifier = "<3.11" },
     { name = "aioresponses" },
     { name = "pytest" },
     { name = "pytest-asyncio" },

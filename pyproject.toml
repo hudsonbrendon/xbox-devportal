@@ -6,13 +6,15 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Hudson Brendon" }]
-# ponytail: <3.11 ceiling — aioresponses 0.7.9's ClientResponse mock breaks on
-# newer aiohttp (missing required stream_writer kwarg; confirmed broken on
-# 3.14.3, confirmed working on 3.10.11). Bump once aioresponses supports it.
-dependencies = ["aiohttp>=3.9,<3.11"]
+dependencies = ["aiohttp>=3.9"]
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "aioresponses", "ruff"]
+# ponytail: aiohttp<3.11 ceiling here only (test env) — aioresponses 0.7.9's
+# ClientResponse mock breaks on newer aiohttp (missing required stream_writer
+# kwarg; confirmed broken on 3.14.3, confirmed working on 3.10.11). Runtime
+# dependency stays unbounded since HA installs this lib with a newer aiohttp.
+# Drop this ceiling once aioresponses supports it.
+dev = ["pytest", "pytest-asyncio", "aioresponses", "ruff", "aiohttp<3.11"]
 
 [build-system]
 requires = ["hatchling"]
