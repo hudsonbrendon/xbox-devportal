@@ -72,3 +72,17 @@ async def test_default_timeout_when_not_given():
     s = await c._ensure_session()
     assert s.timeout == _DEFAULT_TIMEOUT
     await c.close()
+
+
+async def test_request_applies_default_timeout_on_injected_session():
+    # sessão injetada de fora (como a async_get_clientsession do HA), sem timeout próprio
+    injected = aiohttp.ClientSession()
+    with aioresponses() as m:
+        m.get(f"{BASE}/api/os/machinename", status=200, payload={"ComputerName": "XBOX"})
+        c = XboxDevPortal("10.0.0.5", "u", "p", session=injected)
+        await c._request("GET", "/api/os/machinename")
+        get_calls = [call for key, calls in m.requests.items()
+                     if key[0] == "GET" for call in calls]
+        assert get_calls[0].kwargs["timeout"] == c._timeout
+        await c.close()
+    await injected.close()

@@ -50,6 +50,7 @@ class XboxDevPortal:
         s = await self._ensure_session()
         headers = dict(kw.pop("headers", {}) or {})
         cookies = dict(kw.pop("cookies", {}) or {})
+        kw.setdefault("timeout", self._timeout)
         if method.upper() != "GET":
             if self._csrf is None:
                 await self._fetch_csrf()
