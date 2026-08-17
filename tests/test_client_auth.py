@@ -1,3 +1,4 @@
+import aiohttp
 import pytest
 from aioresponses import aioresponses
 from xbox_devportal import XboxDevPortal, AuthError, DevPortalUnreachable
@@ -49,10 +50,25 @@ async def test_connection_failure_raises_unreachable():
 
 
 async def test_csrf_fetch_connection_failure_raises_unreachable():
-    import aiohttp
     with aioresponses() as m:
         m.get(f"{BASE}/api/os/machinename", exception=aiohttp.ClientConnectionError())
         c = XboxDevPortal("10.0.0.5", "u", "p")
         with pytest.raises(DevPortalUnreachable):
             await c._request("POST", "/api/taskmanager/app", headers={"Content-Length": "0"})
         await c.close()
+
+
+async def test_custom_timeout_used_by_session():
+    custom = aiohttp.ClientTimeout(total=3)
+    c = XboxDevPortal("10.0.0.5", "u", "p", timeout=custom)
+    s = await c._ensure_session()
+    assert s.timeout == custom
+    await c.close()
+
+
+async def test_default_timeout_when_not_given():
+    from xbox_devportal.client import _DEFAULT_TIMEOUT
+    c = XboxDevPortal("10.0.0.5", "u", "p")
+    s = await c._ensure_session()
+    assert s.timeout == _DEFAULT_TIMEOUT
+    await c.close()

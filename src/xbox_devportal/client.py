@@ -10,15 +10,20 @@ from .models import DeviceInfo, Package, Process, SystemPerf, Setting, SmbShare
 
 _CSRF_PATH = "/api/os/machinename"
 _SHELL = {"Xbox.Dashboard", "Xbox.Guide", "Microsoft.Xbox.DevHome", "XdashLauncher"}
+_DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=10)
+# instalação envia arquivos grandes (appx de emulador = centenas de MB); folga maior
+_INSTALL_TIMEOUT = aiohttp.ClientTimeout(total=600)
 
 
 class XboxDevPortal:
-    def __init__(self, host, username, password, port=11443, session=None):
+    def __init__(self, host, username, password, port=11443, session=None,
+                 timeout: aiohttp.ClientTimeout | None = None):
         self._host, self._port = host, port
         self._auth = aiohttp.BasicAuth(username, password)
         self._ext_session = session
         self._session = session
         self._csrf: str | None = None
+        self._timeout = timeout or _DEFAULT_TIMEOUT
 
     @property
     def base_url(self) -> str:
@@ -26,7 +31,7 @@ class XboxDevPortal:
 
     async def _ensure_session(self) -> aiohttp.ClientSession:
         if self._session is None:
-            self._session = aiohttp.ClientSession()
+            self._session = aiohttp.ClientSession(timeout=self._timeout)
         return self._session
 
     async def _fetch_csrf(self) -> str | None:
@@ -57,8 +62,10 @@ class XboxDevPortal:
         except (aiohttp.ClientError, TimeoutError) as e:
             raise DevPortalUnreachable(str(e)) from e
         if r.status == 401:
+            r.close()
             raise AuthError("credenciais inválidas")
         if r.status == 403 and method.upper() != "GET" and _retry:
+            r.close()
             self._csrf = None
             return await self._request(method, path, _retry=False,
                                        headers=headers, cookies=cookies, **kw)
@@ -167,8 +174,9 @@ class XboxDevPortal:
         local_path = Path(local_path)
         name = remote_name or local_path.name
         q = f"?knownfolderid=LocalAppData&packagefullname={package_full_name}&path={quote(path, safe='')}"
+        data = await asyncio.to_thread(local_path.read_bytes)
         form = aiohttp.FormData()
-        form.add_field("file", local_path.read_bytes(), filename=name)
+        form.add_field("file", data, filename=name)
         r = await self._request("POST", f"/api/filesystem/apps/file{q}", data=form)
         r.close()
 
@@ -180,9 +188,11 @@ class XboxDevPortal:
 
     async def install(self, local_path: Path):
         local_path = Path(local_path)
+        data = await asyncio.to_thread(local_path.read_bytes)
         form = aiohttp.FormData()
-        form.add_field(local_path.name, local_path.read_bytes(), filename=local_path.name)
-        r = await self._request("POST", f"/api/app/packagemanager/package?package={quote(local_path.name)}", data=form)
+        form.add_field(local_path.name, data, filename=local_path.name)
+        r = await self._request("POST", f"/api/app/packagemanager/package?package={quote(local_path.name)}",
+                                data=form, timeout=_INSTALL_TIMEOUT)
         r.close()
         for _ in range(60):
             state = await self._json("/api/app/packagemanager/state")
