@@ -6,7 +6,8 @@ from urllib.parse import quote
 import aiohttp
 
 from .exceptions import AuthError, DevPortalError, DevPortalUnreachable
-from .models import DeviceInfo, Package, Process, SystemPerf, Setting, SmbShare
+from .models import (DeviceInfo, Package, Process, SystemPerf, Setting, SmbShare,
+                     XboxInfo, XboxUser)
 
 _CSRF_PATH = "/api/os/machinename"
 _SHELL = {"Xbox.Dashboard", "Xbox.Guide", "Microsoft.Xbox.DevHome", "XdashLauncher"}
@@ -207,3 +208,80 @@ class XboxDevPortal:
     async def uninstall(self, package_full_name: str):
         r = await self._request("DELETE", f"/api/app/packagemanager/package?package={quote(package_full_name)}")
         r.close()
+
+    async def xbox_info(self) -> XboxInfo:
+        """Identidade do console via /ext/xbox/info.
+
+        Mais rica que /api/os/info: traz ConsoleType (codinome), serial, ConsoleId e a
+        expiracao do certificado do devkit — o Dev Mode para de funcionar quando vence.
+        """
+        d = await self._json("/ext/xbox/info")
+        return XboxInfo(
+            os_version=d.get("OsVersion", ""),
+            dev_mode=d.get("DevMode", ""),
+            os_edition=d.get("OsEdition", ""),
+            console_type=d.get("ConsoleType", ""),
+            console_id=d.get("ConsoleId", ""),
+            device_id=d.get("DeviceId", ""),
+            serial_number=d.get("SerialNumber", ""),
+            devkit_certificate_expiration=int(d.get("DevkitCertificateExpirationTime", 0)),
+        )
+
+    async def users(self) -> list[XboxUser]:
+        """Usuarios da conta no console via /ext/user."""
+        d = await self._json("/ext/user")
+        return [XboxUser(
+            user_id=u.get("UserId", 0),
+            email_address=u.get("EmailAddress", ""),
+            gamertag=u.get("Gamertag", ""),
+            xbox_user_id=str(u.get("XboxUserId", "")),
+            signed_in=bool(u.get("SignedIn", False)),
+            auto_sign_in=bool(u.get("AutoSignIn", False)),
+        ) for u in d.get("Users", [])]
+
+    async def controller_count(self) -> int:
+        """Quantos controles fisicos estao conectados."""
+        d = await self._json("/ext/remoteinput/controllers")
+        return int(d.get("ConnectedControllerCount", 0))
+
+    async def disconnect_controllers(self) -> None:
+        """Desliga todos os controles fisicos (DELETE documentado; responde 204)."""
+        r = await self._request("DELETE", "/ext/remoteinput/controllers")
+        r.close()
+
+    async def press_gamepad_button(self, button: str, hold: float = 0.06) -> None:
+        """Pressiona e solta um botao de gamepad via WebSocket /ext/remoteinput.
+
+        Frame binario: [0x01 (KeyCodes), keycode, 0x01 apertar / 0x00 soltar].
+        O botao Xbox/guide (Nexus) nao existe na tabela da API — nao ha como envia-lo.
+        """
+        keycode = GAMEPAD_BUTTONS.get(button.lower())
+        if keycode is None:
+            raise ValueError(
+                f"botao desconhecido: {button!r}; validos: {sorted(GAMEPAD_BUTTONS)}")
+        s = await self._ensure_session()
+        try:
+            async with s.ws_connect(
+                f"wss://{self._host}:{self._port}/ext/remoteinput",
+                ssl=False, headers={"Authorization": self._auth.encode()},
+            ) as ws:
+                await ws.send_bytes(bytes([0x01, keycode, 0x01]))
+                await asyncio.sleep(hold)
+                await ws.send_bytes(bytes([0x01, keycode, 0x00]))
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise DevPortalUnreachable(str(e)) from e
+
+
+# Keycodes de gamepad do /ext/remoteinput (tabela VK_GAMEPAD_* da doc UWP).
+GAMEPAD_BUTTONS = {
+    "a": 0xC3, "b": 0xC4, "x": 0xC5, "y": 0xC6,
+    "right_shoulder": 0xC7, "left_shoulder": 0xC8,
+    "left_trigger": 0xC9, "right_trigger": 0xCA,
+    "dpad_up": 0xCB, "dpad_down": 0xCC, "dpad_left": 0xCD, "dpad_right": 0xCE,
+    "menu": 0xCF, "view": 0xD0,
+    "left_thumbstick": 0xD1, "right_thumbstick": 0xD2,
+    "left_thumbstick_up": 0xD3, "left_thumbstick_down": 0xD4,
+    "left_thumbstick_right": 0xD5, "left_thumbstick_left": 0xD6,
+    "right_thumbstick_up": 0xD7, "right_thumbstick_down": 0xD8,
+    "right_thumbstick_right": 0xD9, "right_thumbstick_left": 0xDA,
+}

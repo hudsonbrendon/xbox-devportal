@@ -68,3 +68,29 @@ class SmbShare:
     path: str
     username: str
     password: str
+
+
+@dataclass(frozen=True, slots=True)
+class XboxInfo:
+    """Identidade do console via /ext/xbox/info (mais rica que /api/os/info)."""
+
+    os_version: str
+    dev_mode: str
+    os_edition: str
+    console_type: str        # codinome: Lockhart = Series S, Anaconda = Series X
+    console_id: str
+    device_id: str
+    serial_number: str
+    devkit_certificate_expiration: int   # epoch (s); o Dev Mode para quando expira
+
+
+@dataclass(frozen=True, slots=True)
+class XboxUser:
+    """Usuario da conta no console, via /ext/user."""
+
+    user_id: int
+    email_address: str
+    gamertag: str
+    xbox_user_id: str
+    signed_in: bool
+    auto_sign_in: bool
